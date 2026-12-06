@@ -138,3 +138,151 @@ if __name__ == "__main__":
 
     # Verify impulse symmetry
     print("Symmetric:", np.allclose(delta, delta[::-1]))
+    
+# ==========================================
+# 4. UNIFIED IDEAL FILTER GENERATOR
+# ==========================================
+
+def generate_ideal_filter(
+    mode,
+    num_taps,
+    cutoff_low,
+    cutoff_high,
+    sample_rate
+):
+
+    # Require an odd number of taps for all four
+    # symmetric filter constructions.
+    if num_taps <= 0 or num_taps % 2 == 0:
+        raise ValueError("Tap count must be positive and odd")
+
+    # Validate the relationship between cutoff frequencies.
+    if not 0 < cutoff_low < cutoff_high < sample_rate / 2:
+        raise ValueError("Invalid cutoff frequencies")
+
+    # Generate the lower-cutoff low-pass response.
+    L1 = ideal_lowpass(
+        num_taps,
+        cutoff_low,
+        sample_rate
+    )
+
+    # Generate the upper-cutoff low-pass response.
+    L2 = ideal_lowpass(
+        num_taps,
+        cutoff_high,
+        sample_rate
+    )
+
+    # Generate the centered unit impulse.
+    # Required for spectral inversion.
+    delta = centered_impulse(num_taps)
+
+    # LOW-PASS FILTER
+    # Preserve frequencies below the lower cutoff.
+    if mode == FILTER_MODES["LPF"]:
+        return L1
+
+    # HIGH-PASS FILTER
+    # Invert the upper-cutoff low-pass response.
+    elif mode == FILTER_MODES["HPF"]:
+        return delta - L2
+
+    # BAND-PASS FILTER
+    # Preserve frequencies between the two cutoffs.
+    elif mode == FILTER_MODES["BPF"]:
+        return L2 - L1
+
+    # BAND-STOP FILTER
+    # Invert the band-pass response.
+    elif mode == FILTER_MODES["BSF"]:
+        return delta + L1 - L2
+
+    # Reject unsupported filter modes.
+    else:
+        raise ValueError("Invalid filter mode")
+    
+# ==========================================
+# 5. MULTI-FILTER VERIFICATION
+# ==========================================
+
+if __name__ == "__main__":
+
+    # Dictionary used to store generated coefficient banks.
+    filter_bank = {}
+
+    # Calculate the center coefficient index.
+    center = (NUM_TAPS - 1) // 2
+
+    # Iterate through all four filtering modes.
+    for name, mode in FILTER_MODES.items():
+
+        # Generate coefficients for the current mode.
+        coefficients = generate_ideal_filter(
+            mode,
+            NUM_TAPS,
+            FC1,
+            FC2,
+            FS
+        )
+
+        # Store the coefficient array for later use.
+        filter_bank[name] = coefficients
+
+        print(f"\n{name} VERIFICATION")
+        print("----------------------------")
+
+        print("Mode:", format(mode, "02b"))
+
+        print("Number of taps:", len(coefficients))
+
+        print(
+            "Center coefficient:",
+            round(coefficients[center], 6)
+        )
+
+        # Verify coefficient symmetry.
+        print(
+            "Symmetric:",
+            np.allclose(coefficients, coefficients[::-1])
+        )
+
+        # Display the first five coefficients.
+        print(
+            "First five coefficients:",
+            coefficients[:5]
+        )
+        
+    # ==========================================
+    # MATHEMATICAL IDENTITY TESTS
+    # ==========================================
+
+    delta = centered_impulse(NUM_TAPS)
+
+    # A band-pass filter and its complementary
+    # band-stop filter should sum to a unit impulse.
+
+    complementary_test = np.allclose(
+        filter_bank["BPF"] + filter_bank["BSF"],
+        delta
+    )
+
+    # The low-pass, band-pass and high-pass filters
+    # should collectively reconstruct the unit impulse.
+
+    reconstruction_test = np.allclose(
+        filter_bank["LPF"]
+        + filter_bank["BPF"]
+        + filter_bank["HPF"],
+        delta
+    )
+
+    print("\nMATHEMATICAL VERIFICATION")
+    print("----------------------------")
+
+    print("Complementary filters:", complementary_test)
+    print("Signal reconstruction:", reconstruction_test)
+
+    # Stop execution if either mathematical test fails.
+    assert complementary_test
+    assert reconstruction_test
